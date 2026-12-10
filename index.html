@@ -214,10 +214,10 @@ textarea:focus,input:focus{outline:none;border-color:var(--ink)}
     <h2>Felhő-tárolás (GitHub)</h2>
     <p class="small">Az adat egy <b>privát</b> GitHub repóban, egy JSON fájlban van. Eszközönként egyszer kell beállítani. A token csak ezen az eszközön tárolódik.</p>
     <div class="field"><label class="l">Tulajdonos (GitHub felhasználó)</label><input type="text" id="s-owner" autocapitalize="off" autocorrect="off" spellcheck="false"></div>
-    <div class="field"><label class="l">Adat-repó (privát)</label><input type="text" id="s-repo" placeholder="todo-data" autocapitalize="off" autocorrect="off" spellcheck="false"></div>
+    <div class="field"><label class="l">Adat-repó (privát)</label><input type="text" id="s-repo" placeholder="pl. todo-data" autocapitalize="off" autocorrect="off" spellcheck="false"></div>
     <div class="field row">
-      <div style="flex:1"><label class="l">Fájl</label><input type="text" id="s-path" placeholder="tasks.json" autocapitalize="off" spellcheck="false"></div>
-      <div style="width:120px"><label class="l">Branch</label><input type="text" id="s-branch" placeholder="main" autocapitalize="off" spellcheck="false"></div>
+      <div style="flex:1"><label class="l">Fájl</label><input type="text" id="s-path" placeholder="pl. tasks.json" autocapitalize="off" spellcheck="false"></div>
+      <div style="width:120px"><label class="l">Branch</label><input type="text" id="s-branch" placeholder="pl. main" autocapitalize="off" spellcheck="false"></div>
     </div>
     <div class="field"><label class="l">Token (fine-grained, Contents: read &amp; write)</label><input type="password" id="s-token" autocomplete="off" placeholder="github_pat_…"></div>
     <div class="msg" id="s-msg"></div>
@@ -250,7 +250,7 @@ const CATS = [
   {id:'munka', n:'Munka',            c:'#546e7a'},
 ];
 const CAT = Object.fromEntries(CATS.map(c => [c.id, c]));
-const APP_VERSION = '1.1';
+const APP_VERSION = '1.3';
 const SCHEMA = 2;               // data format version; raise it + add a step in migrate() when the format changes
 const FIELDS = ['id','title','note','cat','q','due','prio','done','created','updated','deleted'];
 const DEFAULTS = {title:'', note:'', cat:'', q:'plan', due:'', prio:false, done:false, created:0, updated:0, deleted:false};
@@ -369,6 +369,7 @@ function openEditor(id, q){
   editQ = t ? t.q : (q || 'plan');
   editCat = t ? t.cat : (ui.lastCat || 'sajat');
   $('#t-head').textContent = t ? 'Feladat szerkesztése' : 'Új feladat';
+  $('#dict-hint').textContent = 'iPhone-on: koppints a mezőbe, majd a billentyűzet 🎤 gombjára, és diktáld magyarul.'; $('#dict-hint').style.color = '';
   $('#f-title').value = t ? t.title : '';
   $('#f-note').value = t ? (t.note || '') : '';
   $('#f-due').value = t ? (t.due || '') : '';
@@ -423,18 +424,33 @@ const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 let rec = null;
 if (SR) $('#mic').classList.add('has');
 function stopRec(){ if (rec){ try{ rec.stop(); }catch(e){} rec = null; $('#mic').classList.remove('rec'); } }
+const hint = $('#dict-hint'), HINT0 = hint.textContent;
+function say(t, err){ hint.textContent = t; hint.style.color = err ? '#c62828' : ''; }
+const SR_ERR = {
+  'network':'Ez a böngésző nem éri el a beszédfelismerő szolgáltatást. Laptopon Chrome-ban vagy Edge-ben működik.',
+  'not-allowed':'A mikrofon le van tiltva ennél az oldalnál – engedélyezd a címsorban.',
+  'service-not-allowed':'Ez a böngésző nem engedi a diktálást. Laptopon Chrome-ban vagy Edge-ben működik.',
+  'audio-capture':'Nem található mikrofon.',
+  'language-not-supported':'A böngésző nem tud magyarul felismerni. Chrome-ban vagy Edge-ben működik.'
+};
 $('#mic').onclick = () => {
   if (rec){ stopRec(); return; }
+  const ta = $('#f-title'), base = ta.value ? ta.value.trimEnd() + ' ' : '';
+  let got = false, failed = false;
   try{
-    rec = new SR(); rec.lang = 'hu-HU'; rec.interimResults = false; rec.continuous = false;
+    rec = new SR(); rec.lang = 'hu-HU'; rec.interimResults = true; rec.continuous = false;
     rec.onresult = e => {
-      const txt = Array.from(e.results).map(r => r[0].transcript).join(' ').trim();
-      const ta = $('#f-title'); ta.value = (ta.value ? ta.value.trimEnd() + ' ' : '') + txt;
+      got = true;
+      ta.value = base + Array.from(e.results).map(r => r[0].transcript).join(' ').trim();
     };
-    rec.onend = () => { rec = null; $('#mic').classList.remove('rec'); };
-    rec.onerror = () => { stopRec(); };
-    rec.start(); $('#mic').classList.add('rec');
-  }catch(e){ stopRec(); }
+    rec.onerror = e => { failed = true; if (e.error !== 'aborted' && e.error !== 'no-speech') say(SR_ERR[e.error] || ('Diktálási hiba: ' + e.error), true); else if (e.error === 'no-speech') say('Nem hallottam semmit – próbáld újra.', true); };
+    rec.onend = () => {
+      rec = null; $('#mic').classList.remove('rec');
+      if (!got && !failed) say('Nem érkezett szöveg. Ha ez ismétlődik: ez a böngésző nem támogatja a diktálást – laptopon Chrome-ban vagy Edge-ben működik.', true);
+      else if (got) say(HINT0);
+    };
+    rec.start(); $('#mic').classList.add('rec'); say('Hallgatlak… beszélj, majd állj meg.');
+  }catch(e){ stopRec(); say('A diktálás nem indítható ebben a böngészőben.', true); }
 };
 
 /* ---------- interactions on board ---------- */
@@ -602,8 +618,11 @@ $('#s-cancel').onclick = () => closeModal('#m-set');
 $('#s-save').onclick = async () => {
   cfg = {owner:$('#s-owner').value.trim(), repo:$('#s-repo').value.trim(), path:$('#s-path').value.trim() || 'tasks.json',
          branch:$('#s-branch').value.trim() || 'main', token:$('#s-token').value.trim()};
+  const msg = $('#s-msg');
+  const missing = [['owner','Tulajdonos'],['repo','Adat-repó'],['token','Token']].filter(([k]) => !cfg[k]).map(([,n]) => n);
+  if (missing.length){ msg.className = 'msg err'; msg.textContent = 'Hiányzik: ' + missing.join(', '); return; }
   LS.set('eh_cfg', cfg);
-  const msg = $('#s-msg'); msg.className = 'msg'; msg.textContent = 'Kapcsolódás…';
+  msg.className = 'msg'; msg.textContent = 'Kapcsolódás…';
   try{ await sync(); msg.className = 'msg ok'; msg.textContent = 'Rendben, szinkronizálva.'; setTimeout(() => closeModal('#m-set'), 700); }
   catch(e){ msg.className = 'msg err'; msg.textContent = e.message; }
 };
