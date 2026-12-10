@@ -1,0 +1,630 @@
+<!DOCTYPE html>
+<html lang="hu">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Teendők – Eisenhower</title>
+<meta name="claude:search" content="Személyes Eisenhower-mátrix teendőlista: négy színes doboz (Azonnal tedd meg, Tervezd meg, Add át, Hanyagold), feladatkártyák színes kategóriákkal, szűrővel és határidővel. Laptopon 2×2 rács, telefonon egymás alatti dobozok. Priority matrix, to-do app.">
+<meta name="theme-color" content="#1f2329">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Teendők">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<style>
+:root{
+  --bg:#f3f1ee; --panel:#ffffff; --ink:#1f2329; --muted:#6b6f76; --line:#e3e0db;
+  --q-do:#e53935; --q-plan:#f4b400; --q-deleg:#6d4c41; --q-drop:#43a047;
+  --radius:14px;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink)}
+button{font:inherit;color:inherit;cursor:pointer}
+input,textarea,select{font:inherit;font-size:16px}
+
+/* Header */
+header{position:sticky;top:0;z-index:5;background:var(--ink);color:#fff;
+  padding:calc(env(safe-area-inset-top) + 10px) 16px 10px;display:flex;align-items:center;gap:12px}
+header h1{font-size:18px;margin:0;font-weight:700;letter-spacing:.2px;flex:1}
+.status{display:flex;align-items:center;gap:6px;font-size:12px;opacity:.85;white-space:nowrap}
+.dot{width:8px;height:8px;border-radius:50%;background:#999}
+.dot.ok{background:#4caf50}.dot.sync{background:#ffb300}.dot.err{background:#ef5350}.dot.off{background:#90a4ae}
+.iconbtn{background:transparent;border:0;color:#fff;font-size:20px;padding:4px 6px;border-radius:8px}
+.iconbtn:hover{background:rgba(255,255,255,.12)}
+
+/* Filters */
+.filters{display:flex;gap:6px;padding:10px 16px;overflow-x:auto;scrollbar-width:none;align-items:center}
+.filters::-webkit-scrollbar{display:none}
+.chip{border:1.5px solid var(--line);background:var(--panel);border-radius:999px;padding:5px 11px;font-size:13px;
+  white-space:nowrap;display:inline-flex;align-items:center;gap:6px}
+.chip .sw{width:10px;height:10px;border-radius:50%}
+.chip.on{border-color:var(--ink);background:var(--ink);color:#fff}
+.chip.ghost{margin-left:auto}
+
+/* Matrix */
+.matrix{display:grid;gap:10px;padding:0 16px 16px;
+  grid-template-columns:26px 1fr 1fr;grid-template-rows:22px 1fr 1fr;
+  height:calc(100vh - 112px);height:calc(100dvh - 112px)}
+.axis{font-size:11px;font-weight:700;letter-spacing:1.5px;color:var(--muted);text-transform:uppercase;
+  display:flex;align-items:center;justify-content:center}
+.axis.v{writing-mode:vertical-rl;transform:rotate(180deg)}
+.ax-corner{grid-area:1/1}
+.ax-nu{grid-area:1/2}.ax-u{grid-area:1/3}
+.ax-i{grid-area:2/1}.ax-ni{grid-area:3/1}
+#q-plan{grid-area:2/2}#q-do{grid-area:2/3}#q-drop{grid-area:3/2}#q-deleg{grid-area:3/3}
+
+.quad{background:var(--panel);border-radius:var(--radius);display:flex;flex-direction:column;min-height:0;
+  border:2px solid transparent;box-shadow:0 1px 2px rgba(0,0,0,.05);overflow:hidden}
+.quad.dragover{border-color:var(--ink)}
+.qhead{padding:10px 12px;display:flex;align-items:center;gap:10px;color:#fff;user-select:none}
+.qhead .qt{font-weight:800;font-size:16px;letter-spacing:.3px;text-transform:uppercase;line-height:1.1}
+.qhead .qs{font-size:12px;opacity:.9}
+.qhead .grow{flex:1}
+.qhead .cnt{font-size:12px;font-weight:700;background:rgba(255,255,255,.25);border-radius:999px;padding:2px 8px}
+.qhead .add{background:rgba(255,255,255,.22);border:0;border-radius:10px;width:34px;height:34px;font-size:22px;line-height:1;color:inherit}
+.qhead .add:hover{background:rgba(255,255,255,.35)}
+#q-do .qhead{background:var(--q-do)}
+#q-plan .qhead{background:var(--q-plan);color:#3a2c00}
+#q-plan .qhead .add,#q-plan .qhead .cnt{background:rgba(0,0,0,.1)}
+#q-deleg .qhead{background:var(--q-deleg)}
+#q-drop .qhead{background:var(--q-drop)}
+.qlist{flex:1;overflow-y:auto;padding:8px;display:flex;flex-direction:column;gap:6px}
+.empty{color:var(--muted);font-size:13px;text-align:center;padding:14px 6px}
+
+/* Card */
+.card{display:flex;align-items:flex-start;gap:10px;background:#fafaf9;border:1px solid var(--line);
+  border-left:5px solid var(--c,#999);border-radius:10px;padding:8px 10px;cursor:pointer}
+.card:hover{background:#f4f3f1}
+.card.done .ttl{text-decoration:line-through;color:var(--muted)}
+.card .ck{appearance:none;-webkit-appearance:none;width:20px;height:20px;border:2px solid #b9b6b0;border-radius:6px;
+  margin:1px 0 0;flex:none;cursor:pointer;background:#fff;display:grid;place-content:center}
+.card .ck:checked{background:var(--ink);border-color:var(--ink)}
+.card .ck:checked::after{content:"✓";color:#fff;font-size:13px;font-weight:700}
+.card .body{flex:1;min-width:0}
+.card .ttl{font-size:14.5px;line-height:1.3;word-wrap:break-word;white-space:pre-wrap}
+.card .meta{display:flex;flex-wrap:wrap;gap:8px;margin-top:3px;font-size:11.5px;color:var(--muted)}
+.card .meta .cat{color:var(--c);font-weight:700}
+.card .meta .late{color:#c62828;font-weight:700}
+.card .pr{flex:none;width:30px;height:30px;margin:-4px -4px -4px 0;border:0;background:transparent;border-radius:50%;
+  display:grid;place-content:center}
+.card .pr::before{content:"";width:14px;height:14px;border-radius:50%;border:2px solid var(--c);background:transparent}
+.card.prio{background:var(--c);border-color:var(--c);color:#fff}
+.card.prio:hover{filter:brightness(1.07);background:var(--c)}
+.card.prio .meta,.card.prio .meta .cat{color:rgba(255,255,255,.9)}
+.card.prio .ck{border-color:rgba(255,255,255,.8);background:transparent}
+.card.prio .pr::before{background:#fff;border-color:#fff}
+.card.prio.done .ttl{color:rgba(255,255,255,.75)}
+.card .auto{font-weight:700}
+.prio-toggle{display:flex;align-items:center;gap:10px;border:1.5px solid var(--line);background:#fff;border-radius:10px;padding:10px 12px;width:100%;text-align:left}
+.prio-toggle .b{width:16px;height:16px;border-radius:50%;border:2px solid var(--q-do)}
+.prio-toggle.on{border-color:var(--q-do);background:#fdecea}
+.prio-toggle.on .b{background:var(--q-do)}
+.ver{font-size:11px;color:var(--muted);margin-top:10px}
+
+/* Modal */
+.backdrop{position:fixed;inset:0;background:rgba(20,22,26,.45);display:none;z-index:20;align-items:center;justify-content:center}
+.backdrop.open{display:flex}
+.sheet{background:var(--panel);width:min(520px,94vw);max-height:92vh;overflow:auto;border-radius:18px;padding:18px;
+  box-shadow:0 20px 60px rgba(0,0,0,.3)}
+.sheet h2{margin:0 0 12px;font-size:18px}
+.field{margin-bottom:14px}
+.field label.l{display:block;font-size:12px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.6px;margin-bottom:6px}
+.tarea-wrap{position:relative}
+textarea,input[type=text],input[type=password],input[type=date]{width:100%;border:1.5px solid var(--line);border-radius:10px;padding:10px 12px;background:#fff;color:var(--ink)}
+textarea:focus,input:focus{outline:none;border-color:var(--ink)}
+#f-title{min-height:84px;resize:vertical;padding-right:52px}
+.mic{position:absolute;right:8px;top:8px;width:38px;height:38px;border-radius:50%;border:0;background:#eceae6;font-size:18px;display:none}
+.mic.has{display:block}.mic.rec{background:#e53935;color:#fff;animation:pulse 1.2s infinite}
+@keyframes pulse{50%{opacity:.6}}
+.hint{font-size:12px;color:var(--muted);margin-top:6px}
+.cats{display:flex;flex-wrap:wrap;gap:6px}
+.cats .chip.on{background:var(--c);border-color:var(--c);color:#fff}
+.cats .chip.on .sw{background:#fff!important}
+.qpick{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.qpick button{border:2px solid transparent;border-radius:10px;padding:9px 8px;font-weight:700;font-size:13px;color:#fff;opacity:.45}
+.qpick button.on{opacity:1;border-color:var(--ink)}
+.qpick .do{background:var(--q-do)}.qpick .plan{background:var(--q-plan);color:#3a2c00}
+.qpick .deleg{background:var(--q-deleg)}.qpick .drop{background:var(--q-drop)}
+.row{display:flex;gap:8px;align-items:center}
+.actions{display:flex;gap:8px;margin-top:6px}
+.btn{border:0;border-radius:10px;padding:11px 16px;font-weight:700;background:#eceae6}
+.btn.primary{background:var(--ink);color:#fff;flex:1}
+.btn.danger{background:#fdecea;color:#c62828}
+.small{font-size:12px;color:var(--muted)}
+.msg{font-size:13px;margin-top:8px}
+.msg.err{color:#c62828}.msg.ok{color:#2e7d32}
+
+/* Phone: 4 boxes stacked */
+@media (max-width: 760px){
+  header h1{font-size:17px}
+  .status .txt{display:none}
+  .matrix{display:flex;flex-direction:column;height:auto;padding:0 12px calc(90px + env(safe-area-inset-bottom))}
+  .axis{display:none}
+  #q-do{order:1}#q-plan{order:2}#q-deleg{order:3}#q-drop{order:4}
+  .qlist{max-height:none;overflow:visible}
+  .quad.collapsed .qlist{display:none}
+  .qhead{cursor:pointer}
+  .filters{padding:10px 12px}
+  .backdrop{align-items:flex-end}
+  .sheet{width:100%;border-radius:18px 18px 0 0;padding:18px 16px calc(18px + env(safe-area-inset-bottom));max-height:94vh}
+  body .fab{display:flex}
+}
+.fab{display:none;position:fixed;right:18px;bottom:calc(18px + env(safe-area-inset-bottom));width:58px;height:58px;border-radius:50%;
+  background:var(--ink);color:#fff;border:0;font-size:30px;align-items:center;justify-content:center;box-shadow:0 6px 20px rgba(0,0,0,.3);z-index:10}
+</style>
+</head>
+<body>
+<header>
+  <h1>Teendők</h1>
+  <div class="status" id="status" title=""><span class="dot" id="dot"></span><span class="txt" id="stxt">…</span></div>
+  <button class="iconbtn" id="btn-sync" title="Szinkronizálás most">⟳</button>
+  <button class="iconbtn" id="btn-settings" title="Beállítások">⚙</button>
+</header>
+
+<div class="filters" id="filters"></div>
+
+<main class="matrix" id="matrix">
+  <div class="axis ax-corner"></div>
+  <div class="axis ax-nu">Nem sürgős</div>
+  <div class="axis ax-u">Sürgős</div>
+  <div class="axis v ax-i">Fontos</div>
+  <div class="axis v ax-ni">Nem fontos</div>
+</main>
+
+<button class="fab" id="fab" aria-label="Új feladat">+</button>
+
+<!-- Task editor -->
+<div class="backdrop" id="m-task">
+  <div class="sheet">
+    <h2 id="t-head">Új feladat</h2>
+    <div class="field">
+      <div class="tarea-wrap">
+        <textarea id="f-title" placeholder="Mit kell tenni?"></textarea>
+        <button class="mic" id="mic" title="Diktálás">🎤</button>
+      </div>
+      <div class="hint" id="dict-hint">iPhone-on: koppints a mezőbe, majd a billentyűzet 🎤 gombjára, és diktáld magyarul.</div>
+    </div>
+    <div class="field"><label class="l">Kategória</label><div class="cats" id="f-cats"></div></div>
+    <div class="field"><label class="l">Hova kerüljön?</label>
+      <div class="qpick" id="f-q">
+        <button class="do" data-q="do">Azonnal tedd meg</button>
+        <button class="plan" data-q="plan">Tervezd meg</button>
+        <button class="deleg" data-q="deleg">Add át / Delegáld</button>
+        <button class="drop" data-q="drop">Hanyagold</button>
+      </div>
+    </div>
+    <div class="field" id="row-due"><label class="l">Határidő</label><input type="date" id="f-due">
+      <div class="hint" id="due-hint">A „Tervezd meg” dobozból a határidő napján automatikusan átkerül az „Azonnal tedd meg” dobozba.</div></div>
+    <div class="field" id="row-prio"><label class="l">Prioritás</label>
+      <button class="prio-toggle" id="f-prio" type="button"><span class="b"></span><span>Kiemelt – a doboz tetejére kerül</span></button></div>
+    <div class="field"><label class="l">Megjegyzés</label><textarea id="f-note" rows="2" placeholder="(nem kötelező)"></textarea></div>
+    <div class="actions">
+      <button class="btn danger" id="t-del" style="display:none">Törlés</button>
+      <button class="btn" id="t-cancel">Mégse</button>
+      <button class="btn primary" id="t-save">Mentés</button>
+    </div>
+  </div>
+</div>
+
+<!-- Settings -->
+<div class="backdrop" id="m-set">
+  <div class="sheet">
+    <h2>Felhő-tárolás (GitHub)</h2>
+    <p class="small">Az adat egy <b>privát</b> GitHub repóban, egy JSON fájlban van. Eszközönként egyszer kell beállítani. A token csak ezen az eszközön tárolódik.</p>
+    <div class="field"><label class="l">Tulajdonos (GitHub felhasználó)</label><input type="text" id="s-owner" autocapitalize="off" autocorrect="off" spellcheck="false"></div>
+    <div class="field"><label class="l">Adat-repó (privát)</label><input type="text" id="s-repo" placeholder="todo-data" autocapitalize="off" autocorrect="off" spellcheck="false"></div>
+    <div class="field row">
+      <div style="flex:1"><label class="l">Fájl</label><input type="text" id="s-path" placeholder="tasks.json" autocapitalize="off" spellcheck="false"></div>
+      <div style="width:120px"><label class="l">Branch</label><input type="text" id="s-branch" placeholder="main" autocapitalize="off" spellcheck="false"></div>
+    </div>
+    <div class="field"><label class="l">Token (fine-grained, Contents: read &amp; write)</label><input type="password" id="s-token" autocomplete="off" placeholder="github_pat_…"></div>
+    <div class="msg" id="s-msg"></div>
+    <div class="actions">
+      <button class="btn" id="s-export">Export JSON</button>
+      <button class="btn" id="s-cancel">Bezár</button>
+      <button class="btn primary" id="s-save">Mentés és teszt</button>
+    </div>
+    <div class="ver" id="ver"></div>
+  </div>
+</div>
+
+<script>
+(() => {
+'use strict';
+
+/* ---------- constants ---------- */
+const QUADS = [
+  {id:'plan',  t:'Tervezd meg',      s:'Fontos, nem sürgős'},
+  {id:'do',    t:'Azonnal tedd meg', s:'Fontos és sürgős'},
+  {id:'drop',  t:'Hanyagold',        s:'Nem fontos, nem sürgős'},
+  {id:'deleg', t:'Add át / Delegáld',s:'Sürgős, de nem fontos'},
+];
+const CATS = [
+  {id:'kis',   n:'Kiscsalád',        c:'#1e88e5'},
+  {id:'tav',   n:'Távolabbi család', c:'#00897b'},
+  {id:'par',   n:'Párkapcsolat',     c:'#d81b60'},
+  {id:'sajat', n:'Saját magam',      c:'#8e24aa'},
+  {id:'barat', n:'Barátok',          c:'#fb8c00'},
+  {id:'munka', n:'Munka',            c:'#546e7a'},
+];
+const CAT = Object.fromEntries(CATS.map(c => [c.id, c]));
+const APP_VERSION = '1.1';
+const SCHEMA = 2;               // data format version; raise it + add a step in migrate() when the format changes
+const FIELDS = ['id','title','note','cat','q','due','prio','done','created','updated','deleted'];
+const DEFAULTS = {title:'', note:'', cat:'', q:'plan', due:'', prio:false, done:false, created:0, updated:0, deleted:false};
+
+/* Migration of stored data. Every step takes the task list of version n and returns version n+1.
+   Old steps are never removed, so data of any age loads in any newer app. */
+const MIGRATIONS = {
+  1: list => list.map(t => ({...t, prio: !!t.prio})),        // v1 → v2: priority flag
+};
+function migrate(list, from){
+  let v = from || 1;
+  while (v < SCHEMA){ list = (MIGRATIONS[v] || (x => x))(list); v++; }
+  return list;
+}
+const TOMBSTONE_DAYS = 30;
+
+/* ---------- storage (safe) ---------- */
+const LS = {
+  get(k, d){ try{ const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); }catch(e){ return d; } },
+  set(k, v){ try{ localStorage.setItem(k, JSON.stringify(v)); }catch(e){} }
+};
+let tasks = migrate(LS.get('eh_tasks', []), LS.get('eh_schema', 1));
+LS.set('eh_schema', SCHEMA);
+let cfg   = LS.get('eh_cfg', {owner:'', repo:'', path:'tasks.json', branch:'main', token:''});
+let ui    = LS.get('eh_ui', {filter:[], showDone:false, collapsed:{}, lastCat:'sajat'});
+const saveLocal = () => LS.set('eh_tasks', tasks);
+const saveUi = () => LS.set('eh_ui', ui);
+
+/* ---------- helpers ---------- */
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+const todayStr = () => { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0,10); };
+const fmtDue = s => { try{ return new Date(s + 'T12:00:00').toLocaleDateString('hu-HU', {month:'short', day:'numeric'}); }catch(e){ return s; } };
+
+/* ---------- render ---------- */
+function renderFilters(){
+  const f = $('#filters');
+  let h = `<button class="chip ${ui.filter.length ? '' : 'on'}" data-f="">Mind</button>`;
+  for (const c of CATS)
+    h += `<button class="chip ${ui.filter.includes(c.id) ? 'on' : ''}" data-f="${c.id}"><span class="sw" style="background:${c.c}"></span>${c.n}</button>`;
+  h += `<button class="chip ghost ${ui.showDone ? 'on' : ''}" data-done="1">✓ Kész is</button>`;
+  f.innerHTML = h;
+}
+
+function visible(t){
+  if (t.deleted) return false;
+  if (!ui.showDone && t.done) return false;
+  if (ui.filter.length && !ui.filter.includes(t.cat)) return false;
+  return true;
+}
+
+function sortTasks(a, b){
+  if (a.done !== b.done) return a.done ? 1 : -1;
+  if (!!a.prio !== !!b.prio) return a.prio ? -1 : 1;
+  const ad = a.due || '9999', bd = b.due || '9999';
+  if (ad !== bd) return ad < bd ? -1 : 1;
+  return a.created - b.created;
+}
+
+function render(){
+  const m = $('#matrix');
+  const today = todayStr();
+  for (const q of QUADS){
+    let el = document.getElementById('q-' + q.id);
+    if (!el){
+      el = document.createElement('section');
+      el.className = 'quad'; el.id = 'q-' + q.id; el.dataset.q = q.id;
+      el.innerHTML = `<div class="qhead"><div class="grow"><div class="qt">${q.t}</div><div class="qs">${q.s}</div></div>
+        <span class="cnt"></span><button class="add" title="Új feladat ide">+</button></div><div class="qlist"></div>`;
+      m.appendChild(el);
+    }
+    el.classList.toggle('collapsed', !!ui.collapsed[q.id]);
+    const list = tasks.filter(t => t.q === q.id && visible(t)).sort(sortTasks);
+    el.querySelector('.cnt').textContent = tasks.filter(t => t.q === q.id && !t.deleted && !t.done).length;
+    el.querySelector('.qlist').innerHTML = list.length ? list.map(t => {
+      const c = CAT[t.cat] || {n:'—', c:'#9e9e9e'};
+      const late = t.due && !t.done && t.due < today;
+      const prio = q.id === 'do' && t.prio;
+      return `<div class="card ${t.done ? 'done' : ''} ${prio ? 'prio' : ''}" style="--c:${c.c}" data-id="${t.id}" draggable="true">
+        <input type="checkbox" class="ck" ${t.done ? 'checked' : ''} aria-label="Kész">
+        <div class="body"><div class="ttl">${esc(t.title)}</div>
+        <div class="meta"><span class="cat">${c.n}</span>${t.due ? `<span class="${late ? 'late' : ''}">📅 ${fmtDue(t.due)}</span>` : ''}${t.auto ? '<span class="auto">⏰ tervezettből</span>' : ''}${t.note ? '<span>📝</span>' : ''}</div></div>${q.id === 'do' ? `<button class="pr" title="Kiemelt" aria-label="Kiemelt"></button>` : ''}</div>`;
+    }).join('') : `<div class="empty">Nincs feladat</div>`;
+  }
+}
+
+/* ---------- task changes ---------- */
+// "Tervezd meg" tasks whose date has come move to "Azonnal tedd meg" by themselves
+function promote(){
+  const today = todayStr(); let n = 0;
+  for (const t of tasks){
+    if (t.q === 'plan' && !t.done && !t.deleted && t.due && t.due <= today){
+      t.q = 'do'; t.due = ''; t.auto = true; t.updated = Date.now(); n++;
+    }
+  }
+  if (n){ saveLocal(); scheduleSync(); }
+  return n;
+}
+function moveTo(t, q){ t.q = q; if (q === 'do') t.due = ''; t.auto = false; }
+
+function touch(t){ t.updated = Date.now(); saveLocal(); render(); scheduleSync(); }
+
+function upsert(data){
+  let t = data.id && tasks.find(x => x.id === data.id);
+  if (!t){ t = {id: uid(), created: Date.now(), done:false, deleted:false}; tasks.push(t); }
+  Object.assign(t, data, {id: t.id});
+  touch(t);
+}
+
+/* ---------- editor ---------- */
+let editId = null, editQ = 'plan', editCat = 'sajat', editPrio = false;
+function openEditor(id, q){
+  const t = id ? tasks.find(x => x.id === id) : null;
+  editId = t ? t.id : null;
+  editQ = t ? t.q : (q || 'plan');
+  editCat = t ? t.cat : (ui.lastCat || 'sajat');
+  $('#t-head').textContent = t ? 'Feladat szerkesztése' : 'Új feladat';
+  $('#f-title').value = t ? t.title : '';
+  $('#f-note').value = t ? (t.note || '') : '';
+  $('#f-due').value = t ? (t.due || '') : '';
+  editPrio = t ? !!t.prio : false;
+  $('#t-del').style.display = t ? '' : 'none';
+  $('#t-del').textContent = 'Törlés'; delete $('#t-del').dataset.sure;
+  paintEditor();
+  $('#m-task').classList.add('open');
+  if (!t) setTimeout(() => $('#f-title').focus(), 60);
+}
+function paintEditor(){
+  $('#f-cats').innerHTML = CATS.map(c =>
+    `<button class="chip ${c.id === editCat ? 'on' : ''}" style="--c:${c.c}" data-cat="${c.id}"><span class="sw" style="background:${c.c}"></span>${c.n}</button>`).join('');
+  document.querySelectorAll('#f-q button').forEach(b => b.classList.toggle('on', b.dataset.q === editQ));
+  $('#row-due').style.display = editQ === 'do' ? 'none' : '';
+  $('#due-hint').style.display = editQ === 'plan' ? '' : 'none';
+  $('#row-prio').style.display = editQ === 'do' ? '' : 'none';
+  $('#f-prio').classList.toggle('on', editPrio);
+}
+$('#f-prio').onclick = () => { editPrio = !editPrio; paintEditor(); };
+function closeModal(id){ $(id).classList.remove('open'); stopRec(); }
+
+$('#f-cats').addEventListener('click', e => { const b = e.target.closest('[data-cat]'); if (b){ editCat = b.dataset.cat; paintEditor(); } });
+$('#f-q').addEventListener('click', e => { const b = e.target.closest('[data-q]'); if (b){ editQ = b.dataset.q; paintEditor(); } });
+$('#t-cancel').onclick = () => closeModal('#m-task');
+$('#t-save').onclick = () => {
+  const title = $('#f-title').value.trim();
+  if (!title){ $('#f-title').focus(); return; }
+  ui.lastCat = editCat; saveUi();
+  const old = editId && tasks.find(x => x.id === editId);
+  const due = editQ === 'do' ? '' : ($('#f-due').value || '');
+  upsert({id: editId, title, note: $('#f-note').value.trim(), due, q: editQ, cat: editCat, prio: editPrio,
+          auto: !!(old && old.auto && old.q === editQ)});
+  if (promote()) render();
+  closeModal('#m-task');
+};
+$('#t-del').onclick = () => {
+  const t = tasks.find(x => x.id === editId);
+  const b = $('#t-del');
+  if (!t) return;
+  if (!b.dataset.sure){ b.dataset.sure = '1'; b.textContent = 'Biztosan törlöd?'; return; }
+  t.deleted = true; touch(t); closeModal('#m-task');
+};
+document.querySelectorAll('.backdrop').forEach(b => b.addEventListener('click', e => { if (e.target === b) closeModal('#' + b.id); }));
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') document.querySelectorAll('.backdrop.open').forEach(b => closeModal('#' + b.id));
+  if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && $('#m-task').classList.contains('open')) $('#t-save').click();
+});
+
+/* ---------- dictation (Web Speech API where available; iOS keyboard mic always works) ---------- */
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+let rec = null;
+if (SR) $('#mic').classList.add('has');
+function stopRec(){ if (rec){ try{ rec.stop(); }catch(e){} rec = null; $('#mic').classList.remove('rec'); } }
+$('#mic').onclick = () => {
+  if (rec){ stopRec(); return; }
+  try{
+    rec = new SR(); rec.lang = 'hu-HU'; rec.interimResults = false; rec.continuous = false;
+    rec.onresult = e => {
+      const txt = Array.from(e.results).map(r => r[0].transcript).join(' ').trim();
+      const ta = $('#f-title'); ta.value = (ta.value ? ta.value.trimEnd() + ' ' : '') + txt;
+    };
+    rec.onend = () => { rec = null; $('#mic').classList.remove('rec'); };
+    rec.onerror = () => { stopRec(); };
+    rec.start(); $('#mic').classList.add('rec');
+  }catch(e){ stopRec(); }
+};
+
+/* ---------- interactions on board ---------- */
+$('#filters').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.done){ ui.showDone = !ui.showDone; }
+  else if (!b.dataset.f){ ui.filter = []; }
+  else { const f = b.dataset.f; ui.filter = ui.filter.includes(f) ? ui.filter.filter(x => x !== f) : [...ui.filter, f]; }
+  saveUi(); renderFilters(); render();
+});
+
+const matrix = $('#matrix');
+matrix.addEventListener('click', e => {
+  const add = e.target.closest('.add');
+  if (add){ e.stopPropagation(); openEditor(null, add.closest('.quad').dataset.q); return; }
+  const ck = e.target.closest('.ck');
+  if (ck){ const t = tasks.find(x => x.id === ck.closest('.card').dataset.id); if (t){ t.done = ck.checked; touch(t); } return; }
+  const pr = e.target.closest('.pr');
+  if (pr){ const t = tasks.find(x => x.id === pr.closest('.card').dataset.id); if (t){ t.prio = !t.prio; touch(t); } return; }
+  const card = e.target.closest('.card');
+  if (card){ openEditor(card.dataset.id); return; }
+  const head = e.target.closest('.qhead');
+  if (head && window.matchMedia('(max-width: 760px)').matches){
+    const q = head.parentElement.dataset.q; ui.collapsed[q] = !ui.collapsed[q]; saveUi(); render();
+  }
+});
+// drag & drop between quadrants (desktop)
+matrix.addEventListener('dragstart', e => { const c = e.target.closest('.card'); if (c){ e.dataTransfer.setData('text/plain', c.dataset.id); e.dataTransfer.effectAllowed = 'move'; } });
+matrix.addEventListener('dragover', e => { const q = e.target.closest('.quad'); if (q){ e.preventDefault(); document.querySelectorAll('.quad').forEach(x => x.classList.toggle('dragover', x === q)); } });
+matrix.addEventListener('dragleave', e => { if (!e.relatedTarget || !matrix.contains(e.relatedTarget)) document.querySelectorAll('.quad').forEach(x => x.classList.remove('dragover')); });
+matrix.addEventListener('drop', e => {
+  const q = e.target.closest('.quad'); document.querySelectorAll('.quad').forEach(x => x.classList.remove('dragover'));
+  if (!q) return; e.preventDefault();
+  const t = tasks.find(x => x.id === e.dataTransfer.getData('text/plain'));
+  if (t && t.q !== q.dataset.q){ moveTo(t, q.dataset.q); touch(t); if (promote()) render(); }
+});
+$('#fab').onclick = () => openEditor(null, 'do');
+
+/* ---------- GitHub sync ---------- */
+const cfgOK = () => cfg.owner && cfg.repo && cfg.token;
+const apiUrl = (path) => `https://api.github.com/repos/${encodeURIComponent(cfg.owner)}/${encodeURIComponent(cfg.repo)}/contents/${(path || cfg.path || 'tasks.json').split('/').map(encodeURIComponent).join('/')}`;
+const b64e = s => { const b = new TextEncoder().encode(s); let bin = ''; for (let i = 0; i < b.length; i += 0x8000) bin += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000)); return btoa(bin); };
+const b64d = s => new TextDecoder().decode(Uint8Array.from(atob(s.replace(/\s/g, '')), c => c.charCodeAt(0)));
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+function setStatus(kind, text){
+  const map = {ok:['ok','Szinkronizálva'], sync:['sync','Mentés…'], off:['off','Offline – helyben mentve'], local:['off','Csak helyi'], err:['err','Hiba']};
+  const [cls, label] = map[kind] || map.err;
+  $('#dot').className = 'dot ' + cls;
+  $('#stxt').textContent = label;
+  $('#status').title = text || label;
+}
+
+// GitHub request with retry on 5xx / network (lesson from the runner: GitHub outages return 500/502 for a while)
+async function gh(method, body, path){
+  let lastErr;
+  for (let i = 0; i < 4; i++){
+    try{
+      const res = await fetch(apiUrl(path) + (method === 'GET' ? `?ref=${encodeURIComponent(cfg.branch || 'main')}` : ''), {
+        method, cache:'no-store',
+        headers:{'Authorization':'Bearer ' + cfg.token, 'Accept':'application/vnd.github+json', 'X-GitHub-Api-Version':'2022-11-28', ...(body ? {'Content-Type':'application/json'} : {})},
+        body: body ? JSON.stringify(body) : undefined
+      });
+      if (res.status >= 500){ lastErr = new Error('GitHub ' + res.status); await sleep(1000 * 2 ** i); continue; }
+      return res;
+    }catch(e){
+      lastErr = Object.assign(new Error('Nincs kapcsolat'), {offline:true});
+      if (!navigator.onLine) break;
+      await sleep(1000 * 2 ** i);
+    }
+  }
+  throw lastErr;
+}
+
+async function getRemote(){
+  const res = await gh('GET');
+  if (res.status === 404) return {tasks:[], sha:null};
+  if (res.status === 401) throw new Error('Érvénytelen vagy lejárt token (401)');
+  if (res.status === 403) throw new Error('Nincs jogosultság (403) – a tokennél Contents: read & write kell');
+  if (!res.ok) throw new Error('GitHub ' + res.status);
+  const j = await res.json();
+  let data = {};
+  try{ data = JSON.parse(b64d(j.content || '')) || {}; }catch(e){ throw new Error('A tasks.json nem olvasható JSON'); }
+  const ver = data.version || 1;
+  if (ver > SCHEMA) throw Object.assign(new Error('Az adatot egy újabb app-verzió mentette – töltsd újra az oldalt (húzd le / F5).'), {newer:true});
+  return {tasks: migrate(Array.isArray(data.tasks) ? data.tasks : [], ver), sha: j.sha, ver};
+}
+
+async function putRemote(list, sha){
+  const content = b64e(JSON.stringify({version:SCHEMA, app:APP_VERSION, updated:new Date().toISOString(), tasks:list.map(norm)}, null, 1));
+  const res = await gh('PUT', {message:'tasks ' + new Date().toISOString(), content, branch: cfg.branch || 'main', ...(sha ? {sha} : {})});
+  if (res.status === 409 || res.status === 422) return {conflict:true};
+  if (res.status === 401) throw new Error('Érvénytelen vagy lejárt token (401)');
+  if (res.status === 403 || res.status === 404) throw new Error('Írás megtagadva (' + res.status + ') – repó neve / token jogai?');
+  if (!res.ok) throw new Error('GitHub ' + res.status);
+  const j = await res.json();
+  return {sha: j.content && j.content.sha};
+}
+
+const norm = t => { const o = {...DEFAULTS, ...t}; return Object.fromEntries(Object.keys(o).sort().map(k => [k, o[k] ?? DEFAULTS[k] ?? ''])); };
+const canon = list => JSON.stringify(list.map(norm).sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+
+// per-task last-write-wins merge; deletions kept as tombstones for a while so they propagate
+function merge(a, b){
+  const m = new Map();
+  for (const t of [...a, ...b]){ const cur = m.get(t.id); if (!cur || (t.updated || 0) > (cur.updated || 0)) m.set(t.id, t); }
+  const cutoff = Date.now() - TOMBSTONE_DAYS * 864e5;
+  return [...m.values()].filter(t => !(t.deleted && (t.updated || 0) < cutoff));
+}
+
+// one copy per day in backups/ of the data repo (besides git history), before anything else is written that day
+async function backup(){
+  const day = todayStr();
+  if (LS.get('eh_backup', '') === day) return;
+  try{
+    const name = 'backups/' + (cfg.path || 'tasks.json').replace(/\.json$/i, '') + '-' + day + '.json';
+    const content = b64e(JSON.stringify({version:SCHEMA, app:APP_VERSION, backup:day, tasks:tasks.map(norm)}, null, 1));
+    const res = await gh('PUT', {message:'backup ' + day, content, branch: cfg.branch || 'main'}, name);
+    if (res.ok || res.status === 422) LS.set('eh_backup', day);     // 422 = today's backup already exists (other device)
+  }catch(e){ /* backup is best effort */ }
+}
+
+let syncing = false, again = false, syncTimer = null;
+function scheduleSync(){ clearTimeout(syncTimer); syncTimer = setTimeout(sync, 1200); }
+
+async function sync(){
+  if (!cfgOK()){ setStatus('local', 'Nincs beállítva felhő-tárolás (⚙)'); return; }
+  if (syncing){ again = true; return; }
+  syncing = true; setStatus('sync');
+  try{
+    for (let attempt = 0; attempt < 4; attempt++){
+      const remote = await getRemote();
+      const merged = merge(tasks, remote.tasks);       // synchronous: includes any edit made while fetching
+      if (canon(merged) !== canon(tasks)){ tasks = merged; saveLocal(); } else tasks = merged;
+      promote(); render();
+      if (remote.sha && remote.ver === SCHEMA && canon(tasks) === canon(remote.tasks)){
+        await backup(remote.sha); setStatus('ok', 'Szinkronizálva ' + new Date().toLocaleTimeString('hu-HU')); return; }
+      const r = await putRemote(tasks, remote.sha);
+      if (r.conflict){ await sleep(400 * (attempt + 1)); continue; }   // someone else wrote meanwhile → re-read, merge, retry
+      await backup();
+      setStatus('ok', 'Mentve ' + new Date().toLocaleTimeString('hu-HU'));
+      return;
+    }
+    throw new Error('Ütközés – próbáld újra');
+  }catch(e){
+    setStatus(e.offline ? 'off' : 'err', e.message);
+    throw e;
+  }finally{
+    syncing = false;
+    if (again){ again = false; scheduleSync(); }
+  }
+}
+const syncQuiet = () => sync().catch(() => {});
+
+/* ---------- settings ---------- */
+function openSettings(){
+  $('#s-owner').value = cfg.owner || ''; $('#s-repo').value = cfg.repo || '';
+  $('#s-path').value = cfg.path || 'tasks.json'; $('#s-branch').value = cfg.branch || 'main';
+  $('#s-token').value = cfg.token || '';
+  $('#ver').textContent = 'App ' + APP_VERSION + ' · adatformátum v' + SCHEMA; $('#s-msg').textContent = ''; $('#s-msg').className = 'msg';
+  $('#m-set').classList.add('open');
+}
+$('#btn-settings').onclick = openSettings;
+$('#s-cancel').onclick = () => closeModal('#m-set');
+$('#s-save').onclick = async () => {
+  cfg = {owner:$('#s-owner').value.trim(), repo:$('#s-repo').value.trim(), path:$('#s-path').value.trim() || 'tasks.json',
+         branch:$('#s-branch').value.trim() || 'main', token:$('#s-token').value.trim()};
+  LS.set('eh_cfg', cfg);
+  const msg = $('#s-msg'); msg.className = 'msg'; msg.textContent = 'Kapcsolódás…';
+  try{ await sync(); msg.className = 'msg ok'; msg.textContent = 'Rendben, szinkronizálva.'; setTimeout(() => closeModal('#m-set'), 700); }
+  catch(e){ msg.className = 'msg err'; msg.textContent = e.message; }
+};
+$('#s-export').onclick = () => {
+  const blob = new Blob([JSON.stringify({version:1, tasks:tasks.map(norm)}, null, 1)], {type:'application/json'});
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'tasks-' + todayStr() + '.json'; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+};
+$('#btn-sync').onclick = syncQuiet;
+
+/* ---------- lifecycle ---------- */
+document.addEventListener('visibilitychange', () => { if (!document.hidden) syncQuiet(); });
+window.addEventListener('online', syncQuiet);
+setInterval(() => { if (promote()) render(); if (!document.hidden) syncQuiet(); }, 60000);
+
+if ('serviceWorker' in navigator && location.protocol === 'https:' && !location.hostname.endsWith('claude.ai')){
+  try{ navigator.serviceWorker.register('sw.js').catch(() => {}); }catch(e){}
+}
+
+promote(); renderFilters(); render(); syncQuiet();
+})();
+</script>
+</body>
+</html>
