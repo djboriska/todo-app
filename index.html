@@ -12,6 +12,7 @@
 <meta name="apple-mobile-web-app-title" content="Teendők">
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
+<script src="qrcode.js" defer></script>
 <style>
 :root{
   --bg:#f3f1ee; --panel:#ffffff; --ink:#1f2329; --muted:#6b6f76; --line:#e3e0db;
@@ -72,6 +73,24 @@ header h1{font-size:18px;margin:0;font-weight:700;letter-spacing:.2px;flex:1}
 #q-drop .qhead{background:var(--q-drop)}
 .qlist{flex:1;overflow-y:auto;padding:8px;display:flex;flex-direction:column;gap:6px}
 .empty{color:var(--muted);font-size:13px;text-align:center;padding:14px 6px}
+/* calendar sections (read-only events under the tasks) */
+.calsec{margin-top:6px;border-top:2px solid var(--line);padding-top:6px}
+.calhead{width:100%;display:flex;align-items:center;gap:8px;border:0;background:transparent;padding:4px 2px;font-size:12px;font-weight:800;
+  letter-spacing:.6px;text-transform:uppercase;color:var(--muted);text-align:left}
+.calhead .n{font-weight:700}
+.calhead .stale{color:#b26a00;text-transform:none;letter-spacing:0;font-weight:600}
+.calhead .chev{margin-left:auto;transition:transform .15s}
+.calsec.closed .chev{transform:rotate(-90deg)}
+.calsec.closed .calbody{display:none}
+.calbody{display:flex;flex-direction:column;gap:4px;padding-top:4px}
+.ev{display:flex;gap:10px;align-items:baseline;padding:6px 10px;border-radius:8px;background:color-mix(in srgb,var(--c) 10%,#fff);
+  border-left:4px solid var(--c);font-size:13.5px;line-height:1.3}
+.ev .tm{font-weight:700;color:var(--c);white-space:nowrap;font-variant-numeric:tabular-nums}
+.ev .et{flex:1;min-width:0;word-wrap:break-word}
+.ev.tent{background:#fff;border:1.5px dashed var(--c);border-left-width:4px;border-left-style:solid}
+.ev.tent .et::after{content:" · nincs elfogadva";color:var(--muted);font-size:11.5px}
+.ev.now{box-shadow:inset 0 0 0 1.5px var(--c)}
+.calempty{font-size:12.5px;color:var(--muted);padding:2px 4px 4px}
 
 /* Card */
 .card{display:flex;align-items:flex-start;gap:10px;background:#fafaf9;border:1px solid var(--line);
@@ -102,6 +121,10 @@ header h1{font-size:18px;margin:0;font-weight:700;letter-spacing:.2px;flex:1}
 .prio-toggle.on{border-color:var(--q-do);background:#fdecea}
 .prio-toggle.on .b{background:var(--q-do)}
 .ver{font-size:11px;color:var(--muted);margin-top:10px}
+.warn{display:none;background:#fff3cd;color:#5c4400;font-size:13px;padding:8px 16px;border-bottom:1px solid #f0d98a}
+.warn.on{display:block}
+#qr{display:flex;justify-content:center;margin:12px 0 4px}#qr svg{width:240px;height:240px}
+.qrbox{display:none;text-align:center}.qrbox.on{display:block}
 
 /* Modal */
 .backdrop{position:fixed;inset:0;background:rgba(20,22,26,.45);display:none;z-index:20;align-items:center;justify-content:center}
@@ -163,6 +186,7 @@ textarea:focus,input:focus{outline:none;border-color:var(--ink)}
   <button class="iconbtn" id="btn-settings" title="Beállítások">⚙</button>
 </header>
 
+<div class="warn" id="warn"></div>
 <div class="filters" id="filters"></div>
 
 <main class="matrix" id="matrix">
@@ -221,7 +245,10 @@ textarea:focus,input:focus{outline:none;border-color:var(--ink)}
     </div>
     <div class="field"><label class="l">Token (fine-grained, Contents: read &amp; write)</label><input type="password" id="s-token" autocomplete="off" placeholder="github_pat_…"></div>
     <div class="msg" id="s-msg"></div>
+    <div class="qrbox" id="qrbox"><div id="qr"></div>
+      <div class="small">Olvasd be az iPhone kamerájával → megnyílik az app beállítva. Utána: Megosztás → Főképernyőhöz adás, és mindig az ikonról indítsd. <b>A kód tartalmazza a tokent – ne mutasd meg másnak.</b></div></div>
     <div class="actions">
+      <button class="btn" id="s-qr">📱 QR</button>
       <button class="btn" id="s-export">Export JSON</button>
       <button class="btn" id="s-cancel">Bezár</button>
       <button class="btn primary" id="s-save">Mentés és teszt</button>
@@ -250,7 +277,7 @@ const CATS = [
   {id:'munka', n:'Munka',            c:'#546e7a'},
 ];
 const CAT = Object.fromEntries(CATS.map(c => [c.id, c]));
-const APP_VERSION = '1.3';
+const APP_VERSION = '1.6';
 const SCHEMA = 2;               // data format version; raise it + add a step in migrate() when the format changes
 const FIELDS = ['id','title','note','cat','q','due','prio','done','created','updated','deleted'];
 const DEFAULTS = {title:'', note:'', cat:'', q:'plan', due:'', prio:false, done:false, created:0, updated:0, deleted:false};
@@ -311,6 +338,46 @@ function sortTasks(a, b){
   return a.created - b.created;
 }
 
+/* ---------- calendar (read-only, from calendar.json in the data repo) ---------- */
+let cal = LS.get('eh_cal', null);           // {updated, events:[{id,src,title,start,end,allDay,resp}]}
+const CAL_SRC = {private:'kis', work:'munka'};  // colours: private = Kiscsalád, work = Munka
+const hhmm = d => d.toLocaleTimeString('hu-HU', {hour:'2-digit', minute:'2-digit'});
+const dayKey = d => { const x = new Date(d); x.setMinutes(x.getMinutes() - x.getTimezoneOffset()); return x.toISOString().slice(0,10); };
+const addDays = (s, n) => { const d = new Date(s + 'T12:00:00'); d.setDate(d.getDate() + n); return dayKey(d); };
+
+function calRows(which){
+  if (!cal || !Array.isArray(cal.events)) return null;
+  const now = new Date(), today = todayStr(), lastDay = addDays(today, 7);
+  const out = [];
+  for (const e of cal.events){
+    if (e.allDay){
+      const s = e.start, en = e.end || addDays(e.start, 1);           // end is exclusive
+      if (which === 'today' && s <= today && en > today) out.push({e, key:'0', tm:'Egész nap'});
+      if (which === 'week' && s > today && s <= lastDay) out.push({e, key:s + ' 0', tm:fmtDue(s)});
+    } else {
+      const st = new Date(e.start), en = new Date(e.end || e.start);
+      const sd = dayKey(st);
+      if (which === 'today' && sd <= today && en > now) out.push({e, key:'1' + e.start, tm: sd < today ? 'folyamatban' : hhmm(st), now: st <= now});
+      if (which === 'week' && sd > today && sd <= lastDay) out.push({e, key:sd + ' 1' + e.start, tm: fmtDue(sd) + ' ' + hhmm(st)});
+    }
+  }
+  return out.sort((a, b) => a.key < b.key ? -1 : a.key > b.key ? 1 : 0);
+}
+
+function calSection(which){
+  const rows = calRows(which);
+  if (!rows) return '';
+  const closed = !!(ui.calClosed || {})[which];
+  const age = cal.updated ? (Date.now() - new Date(cal.updated).getTime()) : 0;
+  const stale = age > 3 * 3600e3 ? `<span class="stale">⚠ frissítve: ${new Date(cal.updated).toLocaleString('hu-HU', {month:'short', day:'numeric', hour:'2-digit', minute:'2-digit'})}</span>` : '';
+  const body = rows.length ? rows.map(({e, tm, now}) => {
+    const c = (CAT[CAL_SRC[e.src]] || {c:'#9e9e9e'}).c;
+    const tent = e.resp === 'tentative' || e.resp === 'none';
+    return `<div class="ev ${tent ? 'tent' : ''} ${now ? 'now' : ''}" style="--c:${c}" title="${e.src === 'work' ? 'Céges' : 'Magán'} naptár"><span class="tm">${esc(tm)}</span><span class="et">${esc(e.title)}</span></div>`;
+  }).join('') : `<div class="calempty">${which === 'today' ? 'Ma nincs több időpont' : 'Nincs időpont a következő 7 napban'}</div>`;
+  return `<div class="calsec ${closed ? 'closed' : ''}" data-sec="${which}"><button class="calhead" type="button">📅 ${which === 'today' ? 'Mai naptár' : 'Következő 7 nap'} <span class="n">(${rows.length})</span>${stale}<span class="chev">▾</span></button><div class="calbody">${body}</div></div>`;
+}
+
 function render(){
   const m = $('#matrix');
   const today = todayStr();
@@ -335,6 +402,8 @@ function render(){
         <div class="body"><div class="ttl">${esc(t.title)}</div>
         <div class="meta"><span class="cat">${c.n}</span>${t.due ? `<span class="${late ? 'late' : ''}">📅 ${fmtDue(t.due)}</span>` : ''}${t.auto ? '<span class="auto">⏰ tervezettből</span>' : ''}${t.note ? '<span>📝</span>' : ''}</div></div>${q.id === 'do' ? `<button class="pr" title="Kiemelt" aria-label="Kiemelt"></button>` : ''}</div>`;
     }).join('') : `<div class="empty">Nincs feladat</div>`;
+    if (q.id === 'do')   el.querySelector('.qlist').insertAdjacentHTML('beforeend', calSection('today'));
+    if (q.id === 'plan') el.querySelector('.qlist').insertAdjacentHTML('beforeend', calSection('week'));
   }
 }
 
@@ -369,7 +438,10 @@ function openEditor(id, q){
   editQ = t ? t.q : (q || 'plan');
   editCat = t ? t.cat : (ui.lastCat || 'sajat');
   $('#t-head').textContent = t ? 'Feladat szerkesztése' : 'Új feladat';
-  $('#dict-hint').textContent = 'iPhone-on: koppints a mezőbe, majd a billentyűzet 🎤 gombjára, és diktáld magyarul.'; $('#dict-hint').style.color = '';
+  $('#dict-hint').textContent = IS_FF
+    ? 'Firefoxban a diktálás nem tud magyarul – laptopon Chrome-ban vagy Edge-ben használd a 🎤 gombot. iPhone-on: billentyűzet 🎤.'
+    : 'iPhone-on: koppints a mezőbe, majd a billentyűzet 🎤 gombjára, és diktáld magyarul.';
+  $('#dict-hint').style.color = '';
   $('#f-title').value = t ? t.title : '';
   $('#f-note').value = t ? (t.note || '') : '';
   $('#f-due').value = t ? (t.due || '') : '';
@@ -422,7 +494,9 @@ document.addEventListener('keydown', e => {
 /* ---------- dictation (Web Speech API where available; iOS keyboard mic always works) ---------- */
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 let rec = null;
-if (SR) $('#mic').classList.add('has');
+// Firefox's recogniser ignores lang (returns English) → no mic button there
+const IS_FF = /firefox/i.test(navigator.userAgent);
+if (SR && !IS_FF) $('#mic').classList.add('has');
 function stopRec(){ if (rec){ try{ rec.stop(); }catch(e){} rec = null; $('#mic').classList.remove('rec'); } }
 const hint = $('#dict-hint'), HINT0 = hint.textContent;
 function say(t, err){ hint.textContent = t; hint.style.color = err ? '#c62828' : ''; }
@@ -464,6 +538,9 @@ $('#filters').addEventListener('click', e => {
 
 const matrix = $('#matrix');
 matrix.addEventListener('click', e => {
+  const ch = e.target.closest('.calhead');
+  if (ch){ const w = ch.parentElement.dataset.sec; ui.calClosed = ui.calClosed || {}; ui.calClosed[w] = !ui.calClosed[w]; saveUi(); render(); return; }
+  if (e.target.closest('.ev')) return;
   const add = e.target.closest('.add');
   if (add){ e.stopPropagation(); openEditor(null, add.closest('.quad').dataset.q); return; }
   const ck = e.target.closest('.ck');
@@ -576,6 +653,17 @@ async function backup(){
 let syncing = false, again = false, syncTimer = null;
 function scheduleSync(){ clearTimeout(syncTimer); syncTimer = setTimeout(sync, 1200); }
 
+async function syncCal(){
+  try{
+    const res = await gh('GET', null, cfg.calPath || 'calendar.json');
+    if (res.status === 404){ if (cal){ cal = null; LS.set('eh_cal', null); render(); } return; }
+    if (!res.ok) return;
+    const j = await res.json();
+    const data = JSON.parse(b64d(j.content || ''));
+    if (JSON.stringify(data) !== JSON.stringify(cal)){ cal = data; LS.set('eh_cal', cal); render(); }
+  }catch(e){ /* calendar is optional; keep the last copy */ }
+}
+
 async function sync(){
   if (!cfgOK()){ setStatus('local', 'Nincs beállítva felhő-tárolás (⚙)'); return; }
   if (syncing){ again = true; return; }
@@ -587,10 +675,10 @@ async function sync(){
       if (canon(merged) !== canon(tasks)){ tasks = merged; saveLocal(); } else tasks = merged;
       promote(); render();
       if (remote.sha && remote.ver === SCHEMA && canon(tasks) === canon(remote.tasks)){
-        await backup(remote.sha); setStatus('ok', 'Szinkronizálva ' + new Date().toLocaleTimeString('hu-HU')); return; }
+        await backup(remote.sha); await syncCal(); setStatus('ok', 'Szinkronizálva ' + new Date().toLocaleTimeString('hu-HU')); return; }
       const r = await putRemote(tasks, remote.sha);
       if (r.conflict){ await sleep(400 * (attempt + 1)); continue; }   // someone else wrote meanwhile → re-read, merge, retry
-      await backup();
+      await backup(); await syncCal();
       setStatus('ok', 'Mentve ' + new Date().toLocaleTimeString('hu-HU'));
       return;
     }
@@ -633,15 +721,51 @@ $('#s-export').onclick = () => {
 };
 $('#btn-sync').onclick = syncQuiet;
 
+/* ---------- phone setup by QR / link: #setup=<base64 json> ---------- */
+$('#s-qr').onclick = () => {
+  const box = $('#qrbox');
+  if (box.classList.contains('on')){ box.classList.remove('on'); return; }
+  if (!cfgOK()){ $('#s-msg').className = 'msg err'; $('#s-msg').textContent = 'Előbb állítsd be és teszteld itt a kapcsolatot.'; return; }
+  if (!window.qrcode){ $('#s-msg').className = 'msg err'; $('#s-msg').textContent = 'A QR-kód könyvtár (qrcode.js) nem töltődött be.'; return; }
+  const link = location.origin + location.pathname + '#setup=' + encodeURIComponent(b64e(JSON.stringify(cfg)));
+  const q = qrcode(0, 'M'); q.addData(link); q.make();
+  $('#qr').innerHTML = q.createSvgTag({cellSize: 4, margin: 4, scalable: true});
+  box.classList.add('on');
+};
+function readSetupLink(){
+  const m = location.hash.match(/^#setup=(.+)$/);
+  if (!m) return;
+  try{
+    const c = JSON.parse(b64d(decodeURIComponent(m[1])));
+    if (c && c.owner && c.repo && c.token){ cfg = {path:'tasks.json', branch:'main', ...c}; LS.set('eh_cfg', cfg); }
+  }catch(e){}
+  const standalone = navigator.standalone || window.matchMedia('(display-mode: standalone)').matches;
+  if (standalone){ history.replaceState(null, '', location.pathname); return; }   // home-screen app: configured, clean URL
+  // In Safari keep the link in the address bar: "Add to Home Screen" saves this URL, so the icon starts configured
+  // (iOS gives the home-screen app its own storage, separate from Safari).
+  const w = $('#warn');
+  w.innerHTML = '<b>Beállítva.</b> Most: Megosztás gomb → <b>Főképernyőhöz adás</b>, és ezután mindig az ikonról indítsd.';
+  w.classList.add('on');
+}
+
+// warn when the device does not keep data (private mode, cookies blocked)
+function storageCheck(){
+  let ok = true;
+  try{ localStorage.setItem('eh_probe', '1'); ok = localStorage.getItem('eh_probe') === '1'; localStorage.removeItem('eh_probe'); }catch(e){ ok = false; }
+  const w = $('#warn');
+  if (!ok){ w.textContent = 'Ez a böngésző nem menti el az adatokat (privát mód vagy letiltott sütik). Kapcsold ki a privát módot, vagy indítsd az appot a főképernyő ikonjáról.'; w.classList.add('on'); }
+}
+
 /* ---------- lifecycle ---------- */
 document.addEventListener('visibilitychange', () => { if (!document.hidden) syncQuiet(); });
 window.addEventListener('online', syncQuiet);
-setInterval(() => { if (promote()) render(); if (!document.hidden) syncQuiet(); }, 60000);
+setInterval(() => { promote(); render(); if (!document.hidden) syncQuiet(); }, 60000);
 
 if ('serviceWorker' in navigator && location.protocol === 'https:' && !location.hostname.endsWith('claude.ai')){
   try{ navigator.serviceWorker.register('sw.js').catch(() => {}); }catch(e){}
 }
 
+readSetupLink(); storageCheck();
 promote(); renderFilters(); render(); syncQuiet();
 })();
 </script>

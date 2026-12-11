@@ -21,10 +21,12 @@ Egyetlen reszponzív webapp. Laptopon 2×2-es rácsot mutat, telefonon a 4 doboz
    - Permissions → Repository → **Contents: Read and write**
    - Lejárat: amilyet szeretnél (pl. 1 év). Lejárat után újat kell megadni.
 4. **Laptopon:** nyisd meg az oldalt → ⚙ → add meg a felhasználót, a `todo-data` repót és a tokent → *Mentés és teszt*.
-5. **iPhone-on:** Safariban nyisd meg ugyanazt a címet → Megosztás → *Főképernyőhöz adás*. Az ikonnal indítva appként fut. ⚙ → ugyanazok az adatok.
+5. **iPhone-on (QR-kóddal):** a laptopon ⚙ → *📱 QR* → olvasd be az iPhone kamerájával. A Safariban megnyílik a már beállított app. Ott: Megosztás → *Főképernyőhöz adás*. Ezután **mindig az ikonról indítsd**, mert a főképernyő ikonja külön, tartós tárhelyet kap. Privát módban a Safari mindent elfelejt.
+   A QR-kód és a főképernyő ikonja is tartalmazza a tokent. Ne mutasd meg másnak. Ha a telefon elveszik, töröld a tokent a GitHubon.
 
 ## Használat
 - **Új feladat:** a doboz `+` gombja (vagy telefonon a jobb alsó `+`).
+- **Laptopon a 🎤 gomb Chrome-ban és Edge-ben működik, Firefoxban nem (ott nem tud magyarul).**
 - **Diktálás iPhone-on:** koppints a szövegmezőbe, majd a billentyűzet 🎤 gombjára, és diktálj magyarul.
   Ha nem látod: Beállítások → Általános → Billentyűzet → *Diktálás* bekapcsolva, és legyen magyar billentyűzet.
   Chrome-ban (laptop) a mezőben lévő 🎤 gomb is működik.
