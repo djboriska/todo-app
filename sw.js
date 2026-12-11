@@ -1,5 +1,5 @@
 // App shell cache: the app opens offline too. GitHub API calls are never cached.
-const CACHE = 'teendok-v1.9';
+const CACHE = 'teendok-v1.10';
 const FILES = ['./', './index.html', './manifest.json', './icon-192.png', './icon-512.png', './apple-touch-icon.png', './qrcode.js'];
 self.addEventListener('install', e => {
   // cache what is there; a missing file must not block the install

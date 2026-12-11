@@ -128,6 +128,10 @@ header h1 .v{font-size:11px;font-weight:600;opacity:.55;margin-left:6px;letter-s
 .ver{font-size:11px;color:var(--muted);margin-top:10px}
 .warn{display:none;background:#fff3cd;color:#5c4400;font-size:13px;padding:8px 16px;border-bottom:1px solid #f0d98a}
 .warn.on{display:block}
+.calwarn{display:none;align-items:center;gap:10px;background:#fdecea;color:#8e1b1b;font-size:13.5px;padding:9px 16px;border-bottom:1px solid #f5c2bd}
+.calwarn.on{display:flex}
+.calwarn span{flex:1}
+.calwarn button{border:0;background:transparent;font-size:20px;line-height:1;color:inherit;padding:0 4px}
 #qr{display:flex;justify-content:center;margin:12px 0 4px}#qr svg{width:240px;height:240px}
 .qrbox{display:none;text-align:center}.qrbox.on{display:block}
 
@@ -192,6 +196,7 @@ textarea:focus,input:focus{outline:none;border-color:var(--ink)}
 </header>
 
 <div class="warn" id="warn"></div>
+<div class="calwarn" id="calwarn"><span id="calwarn-t"></span><button id="calwarn-x" aria-label="Elrejtés">×</button></div>
 <div class="filters" id="filters"></div>
 
 <main class="matrix" id="matrix">
@@ -260,6 +265,9 @@ textarea:focus,input:focus{outline:none;border-color:var(--ink)}
       <div style="width:120px"><label class="l">Branch</label><input type="text" id="s-branch" placeholder="pl. main" autocapitalize="off" spellcheck="false"></div>
     </div>
     <div class="field"><label class="l">Token (fine-grained, Contents: read &amp; write)</label><input type="password" id="s-token" autocomplete="off" placeholder="github_pat_…"></div>
+    <div class="field row"><div style="flex:1"><label class="l">Naptár-figyelmeztetés</label>
+      <div class="small">Figyelmeztessen, ha a naptár ennyi órája nem frissült:</div></div>
+      <div style="width:90px"><input type="number" id="s-stale" min="1" max="48" step="1" inputmode="numeric"></div></div>
     <div class="field"><label class="l">Google-naptár alapszíne</label><div class="cats" id="s-caldef"></div></div>
     <div class="msg" id="s-msg"></div>
     <div class="qrbox" id="qrbox"><div id="qr"></div>
@@ -294,7 +302,7 @@ const CATS = [
   {id:'munka', n:'Munka',            c:'#546e7a'},
 ];
 const CAT = Object.fromEntries(CATS.map(c => [c.id, c]));
-const APP_VERSION = '1.9';
+const APP_VERSION = '1.10';
 const SCHEMA = 3;               // data format version; raise it + add a step in migrate() when the format changes
 const FIELDS = ['id','title','note','cat','q','due','prio','done','created','updated','deleted'];
 const DEFAULTS = {title:'', note:'', cat:'', q:'plan', due:'', prio:false, done:false, created:0, updated:0, deleted:false};
@@ -400,12 +408,24 @@ function calRows(which){
   return out.sort((a, b) => a.key < b.key ? -1 : a.key > b.key ? 1 : 0);
 }
 
+const staleHours = () => Math.max(1, Number(ui.staleHours) || 2);
+let calWarnHiddenFor = null;                 // dismissed for this particular calendar state (until it changes)
+function calStaleCheck(){
+  const w = $('#calwarn');
+  if (!cal || !cal.updated || !cfgOK()){ w.classList.remove('on'); return; }
+  const age = Date.now() - new Date(cal.updated).getTime();
+  if (age <= staleHours() * 3600e3 || calWarnHiddenFor === cal.updated){ w.classList.remove('on'); return; }
+  const h = Math.floor(age / 3600e3), when = new Date(cal.updated).toLocaleString('hu-HU', {month:'short', day:'numeric', hour:'2-digit', minute:'2-digit'});
+  $('#calwarn-t').textContent = `⚠ A naptár ${h} órája nem frissült (utoljára: ${when}). Valószínűleg a VM újraindult vagy ki lett jelentkezve – lépj be RDP-vel, majd bontsd a kapcsolatot.`;
+  w.classList.add('on');
+}
+
 function calSection(which){
   const rows = calRows(which);
   if (!rows) return '';
   const closed = !!(ui.calClosed || {})[which];
   const age = cal.updated ? (Date.now() - new Date(cal.updated).getTime()) : 0;
-  const stale = age > 3 * 3600e3 ? `<span class="stale">⚠ frissítve: ${new Date(cal.updated).toLocaleString('hu-HU', {month:'short', day:'numeric', hour:'2-digit', minute:'2-digit'})}</span>` : '';
+  const stale = age > staleHours() * 3600e3 ? `<span class="stale">⚠ frissítve: ${new Date(cal.updated).toLocaleString('hu-HU', {month:'short', day:'numeric', hour:'2-digit', minute:'2-digit'})}</span>` : '';
   const body = rows.length ? rows.map(({e, tm, now, tmrw}) => {
     const c = (CAT[evCat(e)] || {c:'#9e9e9e'}).c;
     const tent = e.resp === 'tentative' || e.resp === 'none';
@@ -442,6 +462,7 @@ function render(){
     if (q.id === 'do')   el.querySelector('.qlist').insertAdjacentHTML('beforeend', calSection('today'));
     if (q.id === 'plan') el.querySelector('.qlist').insertAdjacentHTML('beforeend', calSection('week'));
   }
+  calStaleCheck();
 }
 
 /* ---------- task changes ---------- */
@@ -758,6 +779,7 @@ $('#s-caldef').addEventListener('click', e => {
 
 function openSettings(){
   paintCalDefault();
+  $('#s-stale').value = staleHours();
   $('#s-owner').value = cfg.owner || ''; $('#s-repo').value = cfg.repo || '';
   $('#s-path').value = cfg.path || 'tasks.json'; $('#s-branch').value = cfg.branch || 'main';
   $('#s-token').value = cfg.token || '';
@@ -812,6 +834,9 @@ function readSetupLink(){
 }
 
 // warn when the device does not keep data (private mode, cookies blocked)
+$('#calwarn-x').onclick = () => { calWarnHiddenFor = cal && cal.updated; $('#calwarn').classList.remove('on'); };
+$('#s-stale').addEventListener('change', e => { ui.staleHours = Math.min(48, Math.max(1, Math.round(Number(e.target.value) || 2))); e.target.value = ui.staleHours; saveUi(); render(); });
+
 function storageCheck(){
   let ok = true;
   try{ localStorage.setItem('eh_probe', '1'); ok = localStorage.getItem('eh_probe') === '1'; localStorage.removeItem('eh_probe'); }catch(e){ ok = false; }
