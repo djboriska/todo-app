@@ -33,6 +33,7 @@ Egyetlen reszponzív webapp. Laptopon 2×2-es rácsot mutat, telefonon a 4 doboz
 - **Kategóriák:** Kiscsalád, Távolabbi család, Párkapcsolat, Saját magam, Barátok, Munka. Fent szűrhetsz rájuk, többet is kiválaszthatsz egyszerre.
 - **Prioritás az „Azonnal tedd meg” dobozban:** a kártya jobb oldalán lévő kis körre koppintva a feladat kiemelt lesz. A kártya ekkor a kategória színével teli lesz, és a doboz tetejére kerül. Ebben a dobozban nincs határidő, ide az aznapi feladatok kerülnek.
 - **Automatikus átkerülés:** a „Tervezd meg” doboz feladata a határidő napján (vagy ha a határidő már elmúlt) magától átkerül az „Azonnal tedd meg” dobozba, „⏰ tervezettből” jelöléssel.
+- **Naptár:** a piros doboz alján a mai, a sárga doboz alján a következő 7 nap időpontjai jelennek meg (a forrás a `calendar_sync`). A céges események mindig Munka színűek. A Google-események alapszínét a ⚙-ben állíthatod be. Egy Google-eseményre koppintva saját színt adhatsz neki, és az app a cím alapján megjegyzi, így az ismétlődő alkalmakra is érvényes.
 - **Áthelyezés:** laptopon húzd át a kártyát egy másik dobozba. Telefonon koppints a kártyára, és válaszd ki a *Hova kerüljön?* résznél.
 - **Kész:** pipáld ki. A *✓ Kész is* gomb a kész feladatokat is megmutatja.
 - Telefonon a doboz fejlécére koppintva a doboz összecsukható.

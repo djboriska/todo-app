@@ -29,6 +29,7 @@ input,textarea,select{font:inherit;font-size:16px}
 header{position:sticky;top:0;z-index:5;background:var(--ink);color:#fff;
   padding:calc(env(safe-area-inset-top) + 10px) 16px 10px;display:flex;align-items:center;gap:12px}
 header h1{font-size:18px;margin:0;font-weight:700;letter-spacing:.2px;flex:1}
+header h1 .v{font-size:11px;font-weight:600;opacity:.55;margin-left:6px;letter-spacing:0}
 .status{display:flex;align-items:center;gap:6px;font-size:12px;opacity:.85;white-space:nowrap}
 .dot{width:8px;height:8px;border-radius:50%;background:#999}
 .dot.ok{background:#4caf50}.dot.sync{background:#ffb300}.dot.err{background:#ef5350}.dot.off{background:#90a4ae}
@@ -90,6 +91,7 @@ header h1{font-size:18px;margin:0;font-weight:700;letter-spacing:.2px;flex:1}
 .ev.tent{background:#fff;border:1.5px dashed var(--c);border-left-width:4px;border-left-style:solid}
 .ev.tent .et::after{content:" · nincs elfogadva";color:var(--muted);font-size:11.5px}
 .ev.now{box-shadow:inset 0 0 0 1.5px var(--c)}
+.ev.pick{cursor:pointer}.ev.pick:hover{filter:brightness(.97)}
 .calempty{font-size:12.5px;color:var(--muted);padding:2px 4px 4px}
 
 /* Card */
@@ -180,7 +182,7 @@ textarea:focus,input:focus{outline:none;border-color:var(--ink)}
 </head>
 <body>
 <header>
-  <h1>Teendők</h1>
+  <h1>Teendők<span class="v" id="appver"></span></h1>
   <div class="status" id="status" title=""><span class="dot" id="dot"></span><span class="txt" id="stxt">…</span></div>
   <button class="iconbtn" id="btn-sync" title="Szinkronizálás most">⟳</button>
   <button class="iconbtn" id="btn-settings" title="Beállítások">⚙</button>
@@ -232,6 +234,17 @@ textarea:focus,input:focus{outline:none;border-color:var(--ink)}
   </div>
 </div>
 
+<!-- Google event colour -->
+<div class="backdrop" id="m-ev">
+  <div class="sheet">
+    <h2>Esemény színe</h2>
+    <p class="small" id="ev-title"></p>
+    <div class="cats" id="ev-cats"></div>
+    <p class="small">A cím alapján jegyzi meg, így az ismétlődő alkalmak is ilyen színűek lesznek.</p>
+    <div class="actions"><button class="btn" id="ev-close">Bezár</button></div>
+  </div>
+</div>
+
 <!-- Settings -->
 <div class="backdrop" id="m-set">
   <div class="sheet">
@@ -244,6 +257,7 @@ textarea:focus,input:focus{outline:none;border-color:var(--ink)}
       <div style="width:120px"><label class="l">Branch</label><input type="text" id="s-branch" placeholder="pl. main" autocapitalize="off" spellcheck="false"></div>
     </div>
     <div class="field"><label class="l">Token (fine-grained, Contents: read &amp; write)</label><input type="password" id="s-token" autocomplete="off" placeholder="github_pat_…"></div>
+    <div class="field"><label class="l">Google-naptár alapszíne</label><div class="cats" id="s-caldef"></div></div>
     <div class="msg" id="s-msg"></div>
     <div class="qrbox" id="qrbox"><div id="qr"></div>
       <div class="small">Olvasd be az iPhone kamerájával → megnyílik az app beállítva. Utána: Megosztás → Főképernyőhöz adás, és mindig az ikonról indítsd. <b>A kód tartalmazza a tokent – ne mutasd meg másnak.</b></div></div>
@@ -277,8 +291,8 @@ const CATS = [
   {id:'munka', n:'Munka',            c:'#546e7a'},
 ];
 const CAT = Object.fromEntries(CATS.map(c => [c.id, c]));
-const APP_VERSION = '1.6';
-const SCHEMA = 2;               // data format version; raise it + add a step in migrate() when the format changes
+const APP_VERSION = '1.8';
+const SCHEMA = 3;               // data format version; raise it + add a step in migrate() when the format changes
 const FIELDS = ['id','title','note','cat','q','due','prio','done','created','updated','deleted'];
 const DEFAULTS = {title:'', note:'', cat:'', q:'plan', due:'', prio:false, done:false, created:0, updated:0, deleted:false};
 
@@ -286,6 +300,7 @@ const DEFAULTS = {title:'', note:'', cat:'', q:'plan', due:'', prio:false, done:
    Old steps are never removed, so data of any age loads in any newer app. */
 const MIGRATIONS = {
   1: list => list.map(t => ({...t, prio: !!t.prio})),        // v1 → v2: priority flag
+  2: list => list,                                            // v2 → v3: synced prefs (file level), tasks unchanged
 };
 function migrate(list, from){
   let v = from || 1;
@@ -302,6 +317,25 @@ const LS = {
 let tasks = migrate(LS.get('eh_tasks', []), LS.get('eh_schema', 1));
 LS.set('eh_schema', SCHEMA);
 let cfg   = LS.get('eh_cfg', {owner:'', repo:'', path:'tasks.json', branch:'main', token:''});
+// synced preferences: every value {v, u} = value + last change time, merged key by key (last write wins)
+let prefs = LS.get('eh_prefs', {calDefault:{v:'kis', u:0}, calColors:{}});
+const savePrefs = () => LS.set('eh_prefs', prefs);
+function mergePrefs(a, b){
+  a = a || {}; b = b || {};
+  const pick = (x, y) => (!x ? y : !y ? x : ((y.u || 0) > (x.u || 0) ? y : x));
+  const cc = {}, ka = a.calColors || {}, kb = b.calColors || {};
+  for (const k of new Set([...Object.keys(ka), ...Object.keys(kb)])) cc[k] = pick(ka[k], kb[k]);
+  return {calDefault: pick(a.calDefault, b.calDefault) || {v:'kis', u:0}, calColors: cc};
+}
+const canonPrefs = p => { const m = mergePrefs(p, null); return JSON.stringify({d:m.calDefault, c:Object.keys(m.calColors).sort().map(k => [k, m.calColors[k]])}); };
+const evKey = e => String(e.title || '').trim().toLowerCase();
+function evCat(e){
+  if (e.src === 'work') return 'munka';                       // Outlook: always Munka
+  const o = prefs.calColors[evKey(e)];
+  return (o && o.v) || (prefs.calDefault && prefs.calDefault.v) || 'kis';
+}
+function setPref(mut){ mut(); savePrefs(); render(); scheduleSync(); }
+
 let ui    = LS.get('eh_ui', {filter:[], showDone:false, collapsed:{}, lastCat:'sajat'});
 const saveLocal = () => LS.set('eh_tasks', tasks);
 const saveUi = () => LS.set('eh_ui', ui);
@@ -340,7 +374,6 @@ function sortTasks(a, b){
 
 /* ---------- calendar (read-only, from calendar.json in the data repo) ---------- */
 let cal = LS.get('eh_cal', null);           // {updated, events:[{id,src,title,start,end,allDay,resp}]}
-const CAL_SRC = {private:'kis', work:'munka'};  // colours: private = Kiscsalád, work = Munka
 const hhmm = d => d.toLocaleTimeString('hu-HU', {hour:'2-digit', minute:'2-digit'});
 const dayKey = d => { const x = new Date(d); x.setMinutes(x.getMinutes() - x.getTimezoneOffset()); return x.toISOString().slice(0,10); };
 const addDays = (s, n) => { const d = new Date(s + 'T12:00:00'); d.setDate(d.getDate() + n); return dayKey(d); };
@@ -371,9 +404,9 @@ function calSection(which){
   const age = cal.updated ? (Date.now() - new Date(cal.updated).getTime()) : 0;
   const stale = age > 3 * 3600e3 ? `<span class="stale">⚠ frissítve: ${new Date(cal.updated).toLocaleString('hu-HU', {month:'short', day:'numeric', hour:'2-digit', minute:'2-digit'})}</span>` : '';
   const body = rows.length ? rows.map(({e, tm, now}) => {
-    const c = (CAT[CAL_SRC[e.src]] || {c:'#9e9e9e'}).c;
+    const c = (CAT[evCat(e)] || {c:'#9e9e9e'}).c;
     const tent = e.resp === 'tentative' || e.resp === 'none';
-    return `<div class="ev ${tent ? 'tent' : ''} ${now ? 'now' : ''}" style="--c:${c}" title="${e.src === 'work' ? 'Céges' : 'Magán'} naptár"><span class="tm">${esc(tm)}</span><span class="et">${esc(e.title)}</span></div>`;
+    return `<div class="ev ${tent ? 'tent' : ''} ${now ? 'now' : ''} ${e.src === 'private' ? 'pick' : ''}" style="--c:${c}" data-evid="${esc(e.id)}" title="${e.src === 'work' ? 'Céges naptár' : 'Magán naptár – koppints a szín módosításához'}"><span class="tm">${esc(tm)}</span><span class="et">${esc(e.title)}</span></div>`;
   }).join('') : `<div class="calempty">${which === 'today' ? 'Ma nincs több időpont' : 'Nincs időpont a következő 7 napban'}</div>`;
   return `<div class="calsec ${closed ? 'closed' : ''}" data-sec="${which}"><button class="calhead" type="button">📅 ${which === 'today' ? 'Mai naptár' : 'Következő 7 nap'} <span class="n">(${rows.length})</span>${stale}<span class="chev">▾</span></button><div class="calbody">${body}</div></div>`;
 }
@@ -540,7 +573,8 @@ const matrix = $('#matrix');
 matrix.addEventListener('click', e => {
   const ch = e.target.closest('.calhead');
   if (ch){ const w = ch.parentElement.dataset.sec; ui.calClosed = ui.calClosed || {}; ui.calClosed[w] = !ui.calClosed[w]; saveUi(); render(); return; }
-  if (e.target.closest('.ev')) return;
+  const evEl = e.target.closest('.ev');
+  if (evEl){ const ev = cal && cal.events.find(x => x.id === evEl.dataset.evid); if (ev && ev.src === 'private') openEvColor(ev); return; }
   const add = e.target.closest('.add');
   if (add){ e.stopPropagation(); openEditor(null, add.closest('.quad').dataset.q); return; }
   const ck = e.target.closest('.ck');
@@ -613,11 +647,11 @@ async function getRemote(){
   try{ data = JSON.parse(b64d(j.content || '')) || {}; }catch(e){ throw new Error('A tasks.json nem olvasható JSON'); }
   const ver = data.version || 1;
   if (ver > SCHEMA) throw Object.assign(new Error('Az adatot egy újabb app-verzió mentette – töltsd újra az oldalt (húzd le / F5).'), {newer:true});
-  return {tasks: migrate(Array.isArray(data.tasks) ? data.tasks : [], ver), sha: j.sha, ver};
+  return {tasks: migrate(Array.isArray(data.tasks) ? data.tasks : [], ver), prefs: data.prefs || null, sha: j.sha, ver};
 }
 
 async function putRemote(list, sha){
-  const content = b64e(JSON.stringify({version:SCHEMA, app:APP_VERSION, updated:new Date().toISOString(), tasks:list.map(norm)}, null, 1));
+  const content = b64e(JSON.stringify({version:SCHEMA, app:APP_VERSION, updated:new Date().toISOString(), prefs, tasks:list.map(norm)}, null, 1));
   const res = await gh('PUT', {message:'tasks ' + new Date().toISOString(), content, branch: cfg.branch || 'main', ...(sha ? {sha} : {})});
   if (res.status === 409 || res.status === 422) return {conflict:true};
   if (res.status === 401) throw new Error('Érvénytelen vagy lejárt token (401)');
@@ -673,8 +707,10 @@ async function sync(){
       const remote = await getRemote();
       const merged = merge(tasks, remote.tasks);       // synchronous: includes any edit made while fetching
       if (canon(merged) !== canon(tasks)){ tasks = merged; saveLocal(); } else tasks = merged;
+      const mp = mergePrefs(prefs, remote.prefs);
+      if (canonPrefs(mp) !== canonPrefs(prefs)){ prefs = mp; savePrefs(); } else prefs = mp;
       promote(); render();
-      if (remote.sha && remote.ver === SCHEMA && canon(tasks) === canon(remote.tasks)){
+      if (remote.sha && remote.ver === SCHEMA && canon(tasks) === canon(remote.tasks) && canonPrefs(prefs) === canonPrefs(remote.prefs)){
         await backup(remote.sha); await syncCal(); setStatus('ok', 'Szinkronizálva ' + new Date().toLocaleTimeString('hu-HU')); return; }
       const r = await putRemote(tasks, remote.sha);
       if (r.conflict){ await sleep(400 * (attempt + 1)); continue; }   // someone else wrote meanwhile → re-read, merge, retry
@@ -694,7 +730,30 @@ async function sync(){
 const syncQuiet = () => sync().catch(() => {});
 
 /* ---------- settings ---------- */
+let evOpen = null;
+function paintEvColor(){
+  const o = prefs.calColors[evKey(evOpen)], cur = o && o.v;
+  const def = CAT[prefs.calDefault.v] || CAT.kis;
+  $('#ev-cats').innerHTML = `<button class="chip ${!cur ? 'on' : ''}" style="--c:${def.c}" data-evc=""><span class="sw" style="background:${def.c}"></span>Alapszín (${def.n})</button>` +
+    CATS.map(c => `<button class="chip ${cur === c.id ? 'on' : ''}" style="--c:${c.c}" data-evc="${c.id}"><span class="sw" style="background:${c.c}"></span>${c.n}</button>`).join('');
+}
+function openEvColor(ev){ evOpen = ev; $('#ev-title').textContent = ev.title; paintEvColor(); $('#m-ev').classList.add('open'); }
+$('#ev-cats').addEventListener('click', e => {
+  const b = e.target.closest('[data-evc]'); if (!b || !evOpen) return;
+  setPref(() => { prefs.calColors[evKey(evOpen)] = {v: b.dataset.evc, u: Date.now()}; });   // '' = back to default (kept as a timestamped value so it syncs)
+  paintEvColor();
+});
+$('#ev-close').onclick = () => closeModal('#m-ev');
+function paintCalDefault(){
+  $('#s-caldef').innerHTML = CATS.map(c => `<button class="chip ${prefs.calDefault.v === c.id ? 'on' : ''}" style="--c:${c.c}" data-cd="${c.id}"><span class="sw" style="background:${c.c}"></span>${c.n}</button>`).join('');
+}
+$('#s-caldef').addEventListener('click', e => {
+  const b = e.target.closest('[data-cd]'); if (!b) return;
+  setPref(() => { prefs.calDefault = {v: b.dataset.cd, u: Date.now()}; }); paintCalDefault();
+});
+
 function openSettings(){
+  paintCalDefault();
   $('#s-owner').value = cfg.owner || ''; $('#s-repo').value = cfg.repo || '';
   $('#s-path').value = cfg.path || 'tasks.json'; $('#s-branch').value = cfg.branch || 'main';
   $('#s-token').value = cfg.token || '';
@@ -765,6 +824,7 @@ if ('serviceWorker' in navigator && location.protocol === 'https:' && !location.
   try{ navigator.serviceWorker.register('sw.js').catch(() => {}); }catch(e){}
 }
 
+$('#appver').textContent = 'v' + APP_VERSION;
 readSetupLink(); storageCheck();
 promote(); renderFilters(); render(); syncQuiet();
 })();
