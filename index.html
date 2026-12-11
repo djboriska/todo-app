@@ -302,7 +302,7 @@ const CATS = [
   {id:'munka', n:'Munka',            c:'#546e7a'},
 ];
 const CAT = Object.fromEntries(CATS.map(c => [c.id, c]));
-const APP_VERSION = '1.10';
+const APP_VERSION = '1.12';
 const SCHEMA = 3;               // data format version; raise it + add a step in migrate() when the format changes
 const FIELDS = ['id','title','note','cat','q','due','prio','done','created','updated','deleted'];
 const DEFAULTS = {title:'', note:'', cat:'', q:'plan', due:'', prio:false, done:false, created:0, updated:0, deleted:false};
@@ -387,6 +387,8 @@ function sortTasks(a, b){
 let cal = LS.get('eh_cal', null);           // {updated, events:[{id,src,title,start,end,allDay,resp}]}
 const hhmm = d => d.toLocaleTimeString('hu-HU', {hour:'2-digit', minute:'2-digit'});
 const dayKey = d => { const x = new Date(d); x.setMinutes(x.getMinutes() - x.getTimezoneOffset()); return x.toISOString().slice(0,10); };
+const WD = ['V', 'H', 'K', 'Sze', 'Cs', 'P', 'Szo'];
+const wd = s => WD[new Date(s + 'T12:00:00').getDay()];
 const addDays = (s, n) => { const d = new Date(s + 'T12:00:00'); d.setDate(d.getDate() + n); return dayKey(d); };
 
 function calRows(which){
@@ -397,12 +399,12 @@ function calRows(which){
     if (e.allDay){
       const s = e.start, en = e.end || addDays(e.start, 1);           // end is exclusive
       if (which === 'today' && s <= today && en > today) out.push({e, key:'0', tm:'Egész nap'});
-      if (which === 'week' && s > today && s <= lastDay) out.push({e, key:s + ' 0', tm:fmtDue(s), tmrw: s === addDays(today, 1)});
+      if (which === 'week' && s > today && s <= lastDay) out.push({e, key:s + ' 0', tm:wd(s) + ' ' + fmtDue(s), tmrw: s === addDays(today, 1)});
     } else {
       const st = new Date(e.start), en = new Date(e.end || e.start);
       const sd = dayKey(st);
       if (which === 'today' && sd <= today && en > now) out.push({e, key:'1' + e.start, tm: sd < today ? 'folyamatban' : hhmm(st), now: st <= now});
-      if (which === 'week' && sd > today && sd <= lastDay) out.push({e, key:sd + ' 1' + e.start, tm: fmtDue(sd) + ' ' + hhmm(st), tmrw: sd === addDays(today, 1)});
+      if (which === 'week' && sd > today && sd <= lastDay) out.push({e, key:sd + ' 1' + e.start, tm: wd(sd) + ' ' + fmtDue(sd) + ' ' + hhmm(st), tmrw: sd === addDays(today, 1)});
     }
   }
   return out.sort((a, b) => a.key < b.key ? -1 : a.key > b.key ? 1 : 0);
@@ -457,7 +459,7 @@ function render(){
       return `<div class="card ${t.done ? 'done' : ''} ${prio ? 'prio' : ''} ${tmrw ? 'tmrw' : ''}" style="--c:${c.c}" data-id="${t.id}" draggable="true">
         <input type="checkbox" class="ck" ${t.done ? 'checked' : ''} aria-label="Kész">
         <div class="body"><div class="ttl">${esc(t.title)}</div>
-        <div class="meta">${tmrw ? '<span class="tmrw-tag">holnap</span>' : ''}<span class="cat">${c.n}</span>${t.due ? `<span class="${late ? 'late' : ''}">📅 ${fmtDue(t.due)}</span>` : ''}${t.auto ? '<span class="auto">⏰ tervezettből</span>' : ''}${t.note ? '<span>📝</span>' : ''}</div></div>${q.id === 'do' ? `<button class="pr" title="Kiemelt" aria-label="Kiemelt"></button>` : ''}</div>`;
+        <div class="meta">${tmrw ? '<span class="tmrw-tag">holnap</span>' : ''}<span class="cat">${c.n}</span>${t.due ? `<span class="${late ? 'late' : ''}">📅 ${wd(t.due)} ${fmtDue(t.due)}</span>` : ''}${t.auto ? '<span class="auto">⏰ tervezettből</span>' : ''}${t.note ? '<span>📝</span>' : ''}</div></div>${q.id === 'do' ? `<button class="pr" title="Kiemelt" aria-label="Kiemelt"></button>` : ''}</div>`;
     }).join('') : `<div class="empty">Nincs feladat</div>`;
     if (q.id === 'do')   el.querySelector('.qlist').insertAdjacentHTML('beforeend', calSection('today'));
     if (q.id === 'plan') el.querySelector('.qlist').insertAdjacentHTML('beforeend', calSection('week'));
