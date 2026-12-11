@@ -92,6 +92,9 @@ header h1 .v{font-size:11px;font-weight:600;opacity:.55;margin-left:6px;letter-s
 .ev.tent .et::after{content:" · nincs elfogadva";color:var(--muted);font-size:11.5px}
 .ev.now{box-shadow:inset 0 0 0 1.5px var(--c)}
 .ev.pick{cursor:pointer}.ev.pick:hover{filter:brightness(.97)}
+.card.tmrw,.ev.tmrw{outline:2.5px solid #d99a00;outline-offset:1px}
+.tmrw-tag{font-size:10.5px;font-weight:800;letter-spacing:.4px;text-transform:uppercase;color:#7a5600;background:#ffe39a;
+  border-radius:999px;padding:1px 7px;white-space:nowrap}
 .calempty{font-size:12.5px;color:var(--muted);padding:2px 4px 4px}
 
 /* Card */
@@ -291,7 +294,7 @@ const CATS = [
   {id:'munka', n:'Munka',            c:'#546e7a'},
 ];
 const CAT = Object.fromEntries(CATS.map(c => [c.id, c]));
-const APP_VERSION = '1.8';
+const APP_VERSION = '1.9';
 const SCHEMA = 3;               // data format version; raise it + add a step in migrate() when the format changes
 const FIELDS = ['id','title','note','cat','q','due','prio','done','created','updated','deleted'];
 const DEFAULTS = {title:'', note:'', cat:'', q:'plan', due:'', prio:false, done:false, created:0, updated:0, deleted:false};
@@ -386,12 +389,12 @@ function calRows(which){
     if (e.allDay){
       const s = e.start, en = e.end || addDays(e.start, 1);           // end is exclusive
       if (which === 'today' && s <= today && en > today) out.push({e, key:'0', tm:'Egész nap'});
-      if (which === 'week' && s > today && s <= lastDay) out.push({e, key:s + ' 0', tm:fmtDue(s)});
+      if (which === 'week' && s > today && s <= lastDay) out.push({e, key:s + ' 0', tm:fmtDue(s), tmrw: s === addDays(today, 1)});
     } else {
       const st = new Date(e.start), en = new Date(e.end || e.start);
       const sd = dayKey(st);
       if (which === 'today' && sd <= today && en > now) out.push({e, key:'1' + e.start, tm: sd < today ? 'folyamatban' : hhmm(st), now: st <= now});
-      if (which === 'week' && sd > today && sd <= lastDay) out.push({e, key:sd + ' 1' + e.start, tm: fmtDue(sd) + ' ' + hhmm(st)});
+      if (which === 'week' && sd > today && sd <= lastDay) out.push({e, key:sd + ' 1' + e.start, tm: fmtDue(sd) + ' ' + hhmm(st), tmrw: sd === addDays(today, 1)});
     }
   }
   return out.sort((a, b) => a.key < b.key ? -1 : a.key > b.key ? 1 : 0);
@@ -403,17 +406,17 @@ function calSection(which){
   const closed = !!(ui.calClosed || {})[which];
   const age = cal.updated ? (Date.now() - new Date(cal.updated).getTime()) : 0;
   const stale = age > 3 * 3600e3 ? `<span class="stale">⚠ frissítve: ${new Date(cal.updated).toLocaleString('hu-HU', {month:'short', day:'numeric', hour:'2-digit', minute:'2-digit'})}</span>` : '';
-  const body = rows.length ? rows.map(({e, tm, now}) => {
+  const body = rows.length ? rows.map(({e, tm, now, tmrw}) => {
     const c = (CAT[evCat(e)] || {c:'#9e9e9e'}).c;
     const tent = e.resp === 'tentative' || e.resp === 'none';
-    return `<div class="ev ${tent ? 'tent' : ''} ${now ? 'now' : ''} ${e.src === 'private' ? 'pick' : ''}" style="--c:${c}" data-evid="${esc(e.id)}" title="${e.src === 'work' ? 'Céges naptár' : 'Magán naptár – koppints a szín módosításához'}"><span class="tm">${esc(tm)}</span><span class="et">${esc(e.title)}</span></div>`;
+    return `<div class="ev ${tent ? 'tent' : ''} ${now ? 'now' : ''} ${tmrw ? 'tmrw' : ''} ${e.src === 'private' ? 'pick' : ''}" style="--c:${c}" data-evid="${esc(e.id)}" title="${e.src === 'work' ? 'Céges naptár' : 'Magán naptár – koppints a szín módosításához'}"><span class="tm">${esc(tm)}</span><span class="et">${esc(e.title)}</span>${tmrw ? '<span class="tmrw-tag">holnap</span>' : ''}</div>`;
   }).join('') : `<div class="calempty">${which === 'today' ? 'Ma nincs több időpont' : 'Nincs időpont a következő 7 napban'}</div>`;
   return `<div class="calsec ${closed ? 'closed' : ''}" data-sec="${which}"><button class="calhead" type="button">📅 ${which === 'today' ? 'Mai naptár' : 'Következő 7 nap'} <span class="n">(${rows.length})</span>${stale}<span class="chev">▾</span></button><div class="calbody">${body}</div></div>`;
 }
 
 function render(){
   const m = $('#matrix');
-  const today = todayStr();
+  const today = todayStr(), tomorrow = addDays(today, 1);
   for (const q of QUADS){
     let el = document.getElementById('q-' + q.id);
     if (!el){
@@ -430,10 +433,11 @@ function render(){
       const c = CAT[t.cat] || {n:'—', c:'#9e9e9e'};
       const late = t.due && !t.done && t.due < today;
       const prio = q.id === 'do' && t.prio;
-      return `<div class="card ${t.done ? 'done' : ''} ${prio ? 'prio' : ''}" style="--c:${c.c}" data-id="${t.id}" draggable="true">
+      const tmrw = q.id === 'plan' && !t.done && t.due === tomorrow;
+      return `<div class="card ${t.done ? 'done' : ''} ${prio ? 'prio' : ''} ${tmrw ? 'tmrw' : ''}" style="--c:${c.c}" data-id="${t.id}" draggable="true">
         <input type="checkbox" class="ck" ${t.done ? 'checked' : ''} aria-label="Kész">
         <div class="body"><div class="ttl">${esc(t.title)}</div>
-        <div class="meta"><span class="cat">${c.n}</span>${t.due ? `<span class="${late ? 'late' : ''}">📅 ${fmtDue(t.due)}</span>` : ''}${t.auto ? '<span class="auto">⏰ tervezettből</span>' : ''}${t.note ? '<span>📝</span>' : ''}</div></div>${q.id === 'do' ? `<button class="pr" title="Kiemelt" aria-label="Kiemelt"></button>` : ''}</div>`;
+        <div class="meta">${tmrw ? '<span class="tmrw-tag">holnap</span>' : ''}<span class="cat">${c.n}</span>${t.due ? `<span class="${late ? 'late' : ''}">📅 ${fmtDue(t.due)}</span>` : ''}${t.auto ? '<span class="auto">⏰ tervezettből</span>' : ''}${t.note ? '<span>📝</span>' : ''}</div></div>${q.id === 'do' ? `<button class="pr" title="Kiemelt" aria-label="Kiemelt"></button>` : ''}</div>`;
     }).join('') : `<div class="empty">Nincs feladat</div>`;
     if (q.id === 'do')   el.querySelector('.qlist').insertAdjacentHTML('beforeend', calSection('today'));
     if (q.id === 'plan') el.querySelector('.qlist').insertAdjacentHTML('beforeend', calSection('week'));
